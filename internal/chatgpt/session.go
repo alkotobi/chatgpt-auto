@@ -33,6 +33,7 @@ type Config struct {
 	MaxImages    int
 	Debug        bool
 	Verbose      bool
+	LogFile      string
 }
 
 func DefaultConfig() Config {
@@ -104,19 +105,41 @@ type Session struct {
 	Config  Config
 }
 
+func (s *Session) Logf(format string, args ...any) {
+	line := fmt.Sprintf("[chatgpt %s] "+format+"\n", append([]any{time.Now().Format("15:04:05.000")}, args...)...)
+	if s.Config.Verbose {
+		_, _ = fmt.Fprint(os.Stderr, line)
+	}
+	if s.Config.LogFile != "" {
+		if file, err := os.OpenFile(s.Config.LogFile, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644); err == nil {
+			_, _ = file.WriteString(line)
+			_ = file.Close()
+		}
+	}
+}
+
 func Open(cfg Config, target string) (*Session, error) {
 	s, err := Attach(cfg)
 	if err != nil {
 		return nil, err
 	}
+	s.Logf("open target=%s", target)
 	if target != "" {
 		if err := s.Page.Navigate(target); err != nil {
+			s.Logf("navigate error: %v", err)
 			return nil, newError("browser", "navigate to %s: %v", target, err)
 		}
+		s.Logf("navigated")
 	}
 	if err := s.WaitReady(cfg.Timeout); err != nil {
+		s.Logf("ready failed: %v", err)
 		s.Debug("ready-failed")
 		return nil, err
+	}
+	if info, err := s.Page.Info(); err == nil && info != nil {
+		s.Logf("ready url=%s", info.URL)
+	} else {
+		s.Logf("ready (url unavailable)")
 	}
 	return s, nil
 }
@@ -126,7 +149,8 @@ func Attach(cfg Config) (*Session, error) {
 	if err := cfg.Validate(); err != nil {
 		return nil, newError("usage", "%s", err)
 	}
-	if !cfg.Chrome.CdpAlive(400 * time.Millisecond) {
+	alive := cfg.Chrome.CdpAlive(400 * time.Millisecond)
+	if !alive {
 		if _, err := cfg.Chrome.Spawn(cfg.Headless, cfg.BaseURL); err != nil {
 			return nil, newError("browser", "start Chrome: %v", err)
 		}
@@ -147,7 +171,16 @@ func Attach(cfg Config) (*Session, error) {
 	if err != nil {
 		return nil, newError("browser", "find ChatGPT tab: %v", err)
 	}
-	return &Session{Browser: browser, Page: page, Config: cfg}, nil
+	session := &Session{Browser: browser, Page: page, Config: cfg}
+	if alive {
+		session.Logf("attached to existing Chrome on port=%d", port)
+	} else {
+		session.Logf("started Chrome on port=%d headless=%v", port, cfg.Headless)
+	}
+	if info, err := page.Info(); err == nil && info != nil {
+		session.Logf("using tab url=%s", info.URL)
+	}
+	return session, nil
 }
 
 func findPage(browser *rod.Browser, baseURL string) (*rod.Page, error) {
@@ -217,10 +250,15 @@ func (s *Session) stateJS() string {
 
 func (s *Session) WaitReady(timeout time.Duration) error {
 	deadline := time.Now().Add(timeout)
+	last := ""
 	for {
 		st, err := s.State()
 		if err != nil {
 			return newError("browser", "read page state: %v", err)
+		}
+		if st.State != last {
+			s.Logf("page state=%s reason=%q url=%s", st.State, st.Reason, st.URL)
+			last = st.State
 		}
 		switch st.State {
 		case "ready":

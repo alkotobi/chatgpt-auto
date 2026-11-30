@@ -1,10 +1,6 @@
 package chatgpt
 
-import (
-	"fmt"
-	"os"
-	"time"
-)
+import "time"
 
 type answerSnapshot struct {
 	Text       string `json:"text"`
@@ -134,16 +130,23 @@ func (s *Session) WaitAnswer() (string, error) {
 		} else if stableSince.IsZero() {
 			stableSince = time.Now()
 		}
+		if s.Config.Debug {
+			s.Logf("snapshot text=%dB images=%d ready=%d stop=%v busy=%v state=%q",
+				len(content), snap.Images, snap.ImageReady, snap.Stop, snap.Busy, snap.TurnState)
+		}
 		if time.Since(lastProgress) >= 10*time.Second {
-			fmt.Fprintf(os.Stderr, "[chatgpt] waiting: text=%dB images=%d/%d stop=%v busy=%v state=%q\n",
+			s.Logf("waiting text=%dB images=%d/%d stop=%v busy=%v state=%q",
 				len(content), snap.ImageReady, snap.Images, snap.Stop, snap.Busy, snap.TurnState)
 			lastProgress = time.Now()
 		}
 		if !stableSince.IsZero() && time.Since(stableSince) >= s.Config.Stable && !inFlight {
+			s.Logf("answer settled text=%dB images=%d turnState=%q", len(content), snap.Images, snap.TurnState)
 			return snap.Text, nil
 		}
 		previous = snap
 		if time.Now().After(deadline) {
+			s.Logf("answer timeout text=%dB images=%d/%d stop=%v busy=%v state=%q",
+				len(content), snap.Images, snap.ImageReady, snap.Stop, snap.Busy, snap.TurnState)
 			s.Debug("answer-timeout")
 			return "", newError("timeout", "answer did not settle within %s (text=%dB images=%d/%d stop=%v busy=%v state=%q)",
 				s.Config.Timeout, len(content), snap.Images, snap.ImageReady, snap.Stop, snap.Busy, snap.TurnState)

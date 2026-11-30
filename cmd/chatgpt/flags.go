@@ -88,13 +88,19 @@ func (a *parsedArgs) stringFlag(name, def string) string {
 func (a *parsedArgs) stringSliceFlag(name string) []string {
 	raws := a.multiValues[name]
 	if len(raws) == 0 {
-		if raw, ok := a.values[name]; ok { raws = []string{raw} } else { return nil }
+		if raw, ok := a.values[name]; ok {
+			raws = []string{raw}
+		} else {
+			return nil
+		}
 	}
 	out := []string{}
 	for _, raw := range raws {
 		for _, p := range strings.Split(raw, ",") {
 			p = strings.TrimSpace(p)
-			if p != "" { out = append(out, p) }
+			if p != "" {
+				out = append(out, p)
+			}
 		}
 	}
 	return out

@@ -317,8 +317,10 @@ func (s *Session) ExtractImages(mode, dir string) ([]ImageResult, error) {
 	}
 	infos, err := s.imageInfos()
 	if err != nil {
+		s.Logf("extract images failed: %v", err)
 		return nil, newError("browser", "read images: %v", err)
 	}
+	s.Logf("extract images mode=%s dir=%s candidates=%d", mode, dir, len(infos))
 	if dir == "" {
 		dir = filepath.Join("data", "out")
 	}
@@ -330,9 +332,11 @@ func (s *Session) ExtractImages(mode, dir string) ([]ImageResult, error) {
 			break
 		}
 		if info.Width > 0 && info.Width < s.Config.MinImageW {
+			s.Logf("skip image width=%d below min=%d", info.Width, s.Config.MinImageW)
 			continue
 		}
 		if info.Height > 0 && info.Height < s.Config.MinImageH {
+			s.Logf("skip image height=%d below min=%d", info.Height, s.Config.MinImageH)
 			continue
 		}
 		key := info.Src
@@ -340,6 +344,7 @@ func (s *Session) ExtractImages(mode, dir string) ([]ImageResult, error) {
 			key = key[:128]
 		}
 		if seen[key] {
+			s.Logf("skip duplicate image")
 			continue
 		}
 		seen[key] = true
@@ -349,6 +354,7 @@ func (s *Session) ExtractImages(mode, dir string) ([]ImageResult, error) {
 		case "data":
 			data, mimeType, err = decodeDataURL(info.Src)
 			if err != nil {
+				s.Logf("skip image data decode failed: %v", err)
 				continue
 			}
 		case "http":
@@ -362,14 +368,18 @@ func (s *Session) ExtractImages(mode, dir string) ([]ImageResult, error) {
 				mimeType = http.DetectContentType(data)
 			}
 		case "blob":
+			s.Logf("image still blob; trying fetch fallback")
 			data, mimeType, err = s.fetchImageDataURL(info.Src)
 			if err != nil || len(data) == 0 {
+				s.Logf("skip blob image fetch failed: %v bytes=%d", err, len(data))
 				continue
 			}
 		default:
+			s.Logf("skip image source kind=%s", SourceKind(info.Src))
 			continue
 		}
 		if len(data) == 0 {
+			s.Logf("skip image with zero bytes")
 			continue
 		}
 		if mimeType == "" {
@@ -400,7 +410,10 @@ func (s *Session) ExtractImages(mode, dir string) ([]ImageResult, error) {
 			item.Path = path
 		}
 		results = append(results, item)
+		s.Logf("image %d source=%s mime=%s bytes=%d size=%dx%d path=%s",
+			len(results), item.Source, mimeType, len(data), info.Width, info.Height, item.Path)
 	}
+	s.Logf("extract images done count=%d", len(results))
 	return results, nil
 }
 

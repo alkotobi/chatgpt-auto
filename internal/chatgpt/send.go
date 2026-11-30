@@ -142,10 +142,13 @@ func (s *Session) AttachFiles(paths []string) error {
 }
 
 func (s *Session) Send(prompt string) error {
+	s.Logf("send start prompt_bytes=%d", len([]byte(prompt)))
 	input, err := s.findElement(s.Config.Selectors.Input)
 	if err != nil {
+		s.Logf("send input not found: %v", err)
 		return err
 	}
+	s.Logf("send input found")
 	input = input.Timeout(s.Config.Timeout)
 	_ = input.Focus()
 	_ = input.SelectAllText()
@@ -158,11 +161,17 @@ func (s *Session) Send(prompt string) error {
       return true;
     }`
 	if _, err := input.Eval(jsSet, prompt); err != nil {
+		s.Logf("send execCommand failed: %v", err)
 		if ierr := s.Page.Timeout(s.Config.Timeout).InsertText(prompt); ierr != nil {
+			s.Logf("send InsertText failed: %v", ierr)
 			if ierr2 := input.Input(prompt); ierr2 != nil {
 				return newError("browser", "type prompt: %v; insertText: %v; input: %v", err, ierr, ierr2)
 			}
+		} else {
+			s.Logf("send typed via InsertText")
 		}
+	} else {
+		s.Logf("send typed via execCommand")
 	}
 	// Let React/composer state settle and enable send button.
 	time.Sleep(600 * time.Millisecond)
@@ -180,12 +189,17 @@ func (s *Session) Send(prompt string) error {
     }`
 	for i := 0; i < 20; i++ {
 		if ok, err := evalBool(s.Page, clickSendJS, s.Config.Selectors.Send); err == nil && ok {
+			s.Logf("send button clicked attempt=%d", i+1)
 			if err := s.verifyPromptPosted(prompt); err == nil {
+				s.Logf("send verified by click")
 				return nil
+			} else {
+				s.Logf("send click not verified: %v", err)
 			}
 		}
 		time.Sleep(250 * time.Millisecond)
 	}
+	s.Logf("send button unavailable; using Enter fallback")
 	// Fallback: Enter key. Some composers need keydown events.
 	_, _ = s.Page.Eval(`() => {
       const el = document.querySelector("[data-chatgpt-composer] [contenteditable='true'], #prompt-textarea, [contenteditable='true']");
@@ -196,7 +210,12 @@ func (s *Session) Send(prompt string) error {
       return true;
     }`)
 	_ = s.Page.Keyboard.Press(rodinput.Enter)
-	return s.verifyPromptPosted(prompt)
+	if err := s.verifyPromptPosted(prompt); err != nil {
+		s.Logf("send Enter not verified: %v", err)
+		return err
+	}
+	s.Logf("send verified by Enter")
+	return nil
 }
 
 func (s *Session) verifyPromptPosted(prompt string) error {
